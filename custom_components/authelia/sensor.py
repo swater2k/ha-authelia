@@ -1,5 +1,3 @@
-"""Sensoren."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -40,10 +38,10 @@ DIAG = EntityCategory.DIAGNOSTIC
 
 @dataclass(frozen=True, kw_only=True)
 class AutheliaSensorDescription(SensorEntityDescription):
-    """Beschreibt einen Metrics-Sensor; ``key`` = Schlüssel in MetricsData.values.
+    """``key`` ist der Schlüssel in MetricsData.values.
 
-    ``agent_value`` liefert – falls der Agent eingerichtet ist – einen Wert aus
-    der Datenbank, der den Metrics-Wert ersetzt (übersteht HA-Neustarts).
+    Mit Agent ersetzt ``agent_value`` den Wert aus den Metriken. Dieser Wert bleibt nach einem
+    Neustart von Home Assistant erhalten.
     """
 
     agent_value: Callable[[AgentData], Any] | None = None
@@ -63,7 +61,6 @@ _bytes = {"native_unit_of_measurement": UnitOfInformation.BYTES,
           "suggested_display_precision": 1}
 
 METRIC_SENSORS: tuple[AutheliaSensorDescription, ...] = (
-    # Anmeldungen – Fenster (Default an)
     _d("failed_logins_5m", state_class=MEAS, icon="mdi:account-alert"),
     _d("failed_logins_1h", state_class=MEAS, icon="mdi:account-alert"),
     _d("failed_logins_24h", state_class=MEAS, icon="mdi:account-alert",
@@ -73,11 +70,9 @@ METRIC_SENSORS: tuple[AutheliaSensorDescription, ...] = (
     _d("banned_attempts_24h", state_class=MEAS, icon="mdi:account-cancel",
        agent_value=lambda a: a.last_24h.get("banned") if a.logins.get("supported") else None),
     _d("authz_denied_1h", state_class=MEAS, icon="mdi:shield-lock"),
-    # 1FA
     _d("authn_success_total", state_class=TOTAL, icon="mdi:login"),
     _d("authn_failed_total", state_class=TOTAL, icon="mdi:login"),
     _d("authn_banned_total", state_class=TOTAL, icon="mdi:account-cancel"),
-    # 2FA
     _d("second_factor_success_total", state_class=TOTAL, icon="mdi:two-factor-authentication"),
     _d("second_factor_failed_total", state_class=TOTAL, icon="mdi:two-factor-authentication"),
     _d("second_factor_banned_total", state_class=TOTAL, icon="mdi:account-cancel",
@@ -88,12 +83,10 @@ METRIC_SENSORS: tuple[AutheliaSensorDescription, ...] = (
        entity_registry_enabled_default=False),
     _d("second_factor_duo_total", state_class=TOTAL, icon="mdi:cellphone-message",
        entity_registry_enabled_default=False),
-    # Passkey
     _d("passkey_success_total", state_class=TOTAL, icon="mdi:key-variant",
        entity_registry_enabled_default=False),
     _d("passkey_failed_total", state_class=TOTAL, icon="mdi:key-variant",
        entity_registry_enabled_default=False),
-    # Autorisierung
     _d("authz_granted_total", state_class=TOTAL, icon="mdi:shield-check",
        entity_registry_enabled_default=False),
     _d("authz_redirect_total", state_class=TOTAL, icon="mdi:shield-refresh",
@@ -102,18 +95,15 @@ METRIC_SENSORS: tuple[AutheliaSensorDescription, ...] = (
        entity_registry_enabled_default=False),
     _d("authz_forbidden_total", state_class=TOTAL, icon="mdi:shield-off",
        entity_registry_enabled_default=False),
-    # Requests
     _d("requests_total", state_class=TOTAL, icon="mdi:web", entity_registry_enabled_default=False),
     _d("requests_client_errors_total", state_class=TOTAL, icon="mdi:web-remove",
        entity_registry_enabled_default=False),
     _d("requests_server_errors_total", state_class=TOTAL, icon="mdi:web-remove",
        entity_registry_enabled_default=False),
     _d("server_errors_1h", state_class=MEAS, icon="mdi:alert-circle"),
-    # Laufzeiten
     _d("authn_duration_avg_1h", **_ms, entity_registry_enabled_default=False),
     _d("request_duration_avg_1h", **_ms, entity_registry_enabled_default=False),
     _d("request_duration_p95_1h", **_ms, entity_registry_enabled_default=False),
-    # Prozess / Runtime
     _d("process_started", device_class=SensorDeviceClass.TIMESTAMP, entity_category=DIAG),
     _d("process_memory", **_bytes, state_class=MEAS, entity_category=DIAG),
     _d("go_heap_alloc", **_bytes, state_class=MEAS, entity_category=DIAG,
@@ -222,13 +212,6 @@ class AutheliaLatestVersionSensor(AutheliaEntity[AutheliaReleaseCoordinator], Se
         if not (rel := self.coordinator.data):
             return None
         return {"release_url": rel.url, "published_at": rel.published_at}
-
-
-
-
-# --------------------------------------------------------------------------- #
-# Agent-Sensoren (Authelia-Datenbank)
-# --------------------------------------------------------------------------- #
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -364,7 +347,6 @@ AGENT_SENSORS: tuple[AutheliaAgentSensorDescription, ...] = (
         entity_registry_enabled_default=False,
         value_fn=lambda a: sum(1 for c in _webauthn(a) if c.get("passkey")),
     ),
-    # --- Benutzer (users.yml) -------------------------------------------- #
     AutheliaAgentSensorDescription(
         key="users_total",
         translation_key="users_total",
@@ -427,7 +409,6 @@ AGENT_SENSORS: tuple[AutheliaAgentSensorDescription, ...] = (
         value_fn=lambda a: len(a.users.get("groups") or {}) if a.users.get("supported") else None,
         attrs_fn=lambda a: {"groups": a.users.get("groups") or {}},
     ),
-    # --- Sicherheitskonfiguration (configuration.yml) --------------------- #
     AutheliaAgentSensorDescription(
         key="default_policy",
         translation_key="default_policy",

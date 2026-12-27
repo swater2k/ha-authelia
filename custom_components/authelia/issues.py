@@ -1,5 +1,3 @@
-"""Repair-Hinweise (Einstellungen → Reparaturen) auf Basis der Agent-Daten."""
-
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
@@ -56,12 +54,11 @@ def _set(
 def async_update_issues(
     hass: HomeAssistant, entry: ConfigEntry, agent: AutheliaAgentCoordinator
 ) -> None:
-    """Legt Hinweise an bzw. entfernt sie, sobald das Problem behoben ist."""
     _set(hass, entry, ISSUE_AGENT_AUTH, agent.auth_failed, ir.IssueSeverity.ERROR)
 
     data = agent.data
     if data is None or not agent.last_update_success:
-        return  # Kein aktueller Stand – bestehende Hinweise nicht verwerfen
+        return  # Ohne aktuelle Daten müssen die Hinweise erhalten bleiben.
 
     without_2fa = data.users_without_2fa()
     _set(

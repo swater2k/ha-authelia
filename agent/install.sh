@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates the Authelia HA Agent inside the Authelia host/LXC.
+# Installs or updates the Authelia HA Agent on the Authelia host.
 # Usage: bash install.sh [--port 9960] [--db /etc/authelia/db.sqlite3]
 #                        [--config /etc/authelia/configuration.yml] [--rotate-token]
 set -euo pipefail
@@ -20,18 +20,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ $EUID -eq 0 ]] || { echo "Please run as root." >&2; exit 1; }
-command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "Run this script as root." >&2; exit 1; }
+command -v python3 >/dev/null || { echo "python3 is necessary." >&2; exit 1; }
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
-  || { echo "Python >= 3.11 is required." >&2; exit 1; }
-[[ -f "$DB" ]] || { echo "Authelia database not found: $DB" >&2; exit 1; }
+  || { echo "Python 3.11 or newer is necessary." >&2; exit 1; }
+[[ -f "$DB" ]] || { echo "The Authelia database does not exist: $DB" >&2; exit 1; }
 
 if ! python3 -c 'import yaml' 2>/dev/null; then
   if command -v apt-get >/dev/null; then
-    echo "Installing python3-yaml (needed for users and configuration)..."
+    echo "Installation of python3-yaml (necessary for users and configuration)..."
     apt-get update -qq && apt-get install -y -qq python3-yaml
   else
-    echo "Warning: python3-yaml missing – users and configuration will be unavailable." >&2
+    echo "Warning: python3-yaml is missing. Users and configuration are not available." >&2
   fi
 fi
 
@@ -39,7 +39,7 @@ SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-/nonexistent/x}")" 2>/dev/null && pw
 install -d -m 0755 /opt/authelia-ha-agent
 install -d -m 0700 /etc/authelia-ha-agent
 
-fetch() {  # fetch <file> <dest>
+fetch() {
   if [[ -f "$SRC_DIR/$1" ]]; then
     install -m 0644 "$SRC_DIR/$1" "$2"
   else
@@ -76,7 +76,7 @@ sleep 1
 if curl -fsS "http://127.0.0.1:$(grep -oP '^AGENT_PORT=\K.*' "$ENV_FILE")/health" >/dev/null; then
   echo "Authelia HA Agent is running."
 else
-  echo "Agent did not respond – check: journalctl -u authelia-ha-agent -n 50" >&2
+  echo "The agent does not answer. Read the log: journalctl -u authelia-ha-agent -n 50" >&2
   exit 1
 fi
 
@@ -85,7 +85,7 @@ echo
 echo "URL:   http://$IP:$(grep -oP '^AGENT_PORT=\K.*' "$ENV_FILE")"
 if [[ $NEW_TOKEN -eq 1 ]]; then
   echo "Token: $(grep -oP '^AGENT_TOKEN=\K.*' "$ENV_FILE")"
-  echo "Enter both in Home Assistant: Authelia → Configure."
+  echo "Enter the URL and the token in Home Assistant: Authelia → Configure."
 else
-  echo "Existing token kept (show it with: grep AGENT_TOKEN $ENV_FILE)."
+  echo "The token is the same. To show it: grep AGENT_TOKEN $ENV_FILE"
 fi

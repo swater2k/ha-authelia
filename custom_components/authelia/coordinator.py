@@ -1,5 +1,3 @@
-"""DataUpdateCoordinators: Metrics, Health, GitHub-Release."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -43,8 +41,6 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass(slots=True)
 class MetricsData:
-    """Aufbereitete Werte eines Abrufs."""
-
     values: dict[str, Any]
     events: dict[str, int]
     metrics: AutheliaMetrics
@@ -55,7 +51,7 @@ class MetricsData:
 
 
 def _zero(value: float | None) -> float:
-    """Fehlende Authelia-Familie = noch kein Ereignis = 0."""
+    """Eine fehlende Familie bedeutet: Es gab noch kein Ereignis."""
     return 0.0 if value is None else value
 
 
@@ -77,8 +73,6 @@ class _Windows:
 
 
 class AutheliaMetricsCoordinator(DataUpdateCoordinator[MetricsData]):
-    """Liest /metrics und berechnet abgeleitete Werte."""
-
     config_entry: ConfigEntry
 
     def __init__(
@@ -102,32 +96,28 @@ class AutheliaMetricsCoordinator(DataUpdateCoordinator[MetricsData]):
 
     async def _async_update_data(self) -> MetricsData:
         try:
-            # Nachsichtig: ein frisch gestartetes Authelia exponiert noch keine
-            # authelia_*-Familien. Das ist kein Grund, das Setup abzubrechen.
+            # Nach einem Neustart liefert Authelia noch keine Familien authelia_*. Das ist kein
+            # Fehler.
             metrics = await self.client.fetch_metrics(require_authelia=False)
         except AutheliaConnectionError as err:
-            raise UpdateFailed(f"Authelia-Metrics nicht erreichbar: {err}") from err
+            raise UpdateFailed(f"Die Metriken von Authelia sind nicht erreichbar: {err}") from err
         except AutheliaError as err:
             raise UpdateFailed(str(err)) from err
         if not metrics.has_authelia_metrics and not self._pending_logged:
             _LOGGER.info(
-                "Telemetry-Endpoint erreichbar, aber noch ohne authelia_*-Metriken. "
-                "Authelia legt die Zähler erst beim ersten Ereignis an."
+                "Der Telemetry-Endpoint liefert noch keine Metriken authelia_*. Authelia "
+                "erzeugt die Zähler erst beim ersten Ereignis."
             )
             self._pending_logged = True
         return self._process(metrics, time.monotonic())
 
-    # ------------------------------------------------------------------ #
-
     def _process(self, m: AutheliaMetrics, now: float) -> MetricsData:
         v: dict[str, Any] = {}
 
-        # --- 1FA ---------------------------------------------------------
         v["authn_success_total"] = _zero(m.value("authn", success="true"))
         v["authn_failed_total"] = _zero(m.value("authn", success="false"))
         v["authn_banned_total"] = _zero(m.value("authn", banned="true"))
 
-        # --- 2FA ---------------------------------------------------------
         v["second_factor_success_total"] = _zero(m.value("authn_second_factor", success="true"))
         v["second_factor_failed_total"] = _zero(m.value("authn_second_factor", success="false"))
         v["second_factor_banned_total"] = _zero(m.value("authn_second_factor", banned="true"))
@@ -136,17 +126,14 @@ class AutheliaMetricsCoordinator(DataUpdateCoordinator[MetricsData]):
                 m.value("authn_second_factor", success="true", type=sf_type)
             )
 
-        # --- Passkey -----------------------------------------------------
         v["passkey_success_total"] = _zero(m.value("authn_passkey", success="true"))
         v["passkey_failed_total"] = _zero(m.value("authn_passkey", success="false"))
 
-        # --- Autorisierung (Forward-Auth) --------------------------------
         v["authz_granted_total"] = _zero(m.value("authz", code="200"))
         v["authz_redirect_total"] = _zero(m.value("authz", code="302"))
         v["authz_unauthorized_total"] = _zero(m.value("authz", code="401"))
         v["authz_forbidden_total"] = _zero(m.value("authz", code="403"))
 
-        # --- HTTP-Requests -----------------------------------------------
         v["requests_total"] = _zero(m.value("request"))
         client_err = server_err = 0.0
         for code in m.label_values("request", "code"):
@@ -157,7 +144,6 @@ class AutheliaMetricsCoordinator(DataUpdateCoordinator[MetricsData]):
         v["requests_client_errors_total"] = client_err
         v["requests_server_errors_total"] = server_err
 
-        # --- Fenster -----------------------------------------------------
         w = self._windows
         failed = (
             v["authn_failed_total"] + v["second_factor_failed_total"] + v["passkey_failed_total"]
@@ -186,7 +172,6 @@ class AutheliaMetricsCoordinator(DataUpdateCoordinator[MetricsData]):
         v["request_duration_avg_1h"] = _ms(req_1h.average) if req_1h else None
         v["request_duration_p95_1h"] = _ms(req_1h.quantile(0.95)) if req_1h else None
 
-        # --- Prozess / Go-Runtime ----------------------------------------
         start = m.value("process_start_time_seconds")
         v["process_started"] = (
             datetime.fromtimestamp(start, tz=UTC) if start else None
@@ -201,7 +186,6 @@ class AutheliaMetricsCoordinator(DataUpdateCoordinator[MetricsData]):
         go_versions = m.label_values("go_info", "version")
         v["go_version"] = next(iter(go_versions)) if go_versions else None
 
-        # --- Ereignisse seit letztem Abruf -------------------------------
         current = {
             EVENT_FIRST_FACTOR_FAILED: v["authn_failed_total"],
             EVENT_SECOND_FACTOR_FAILED: v["second_factor_failed_total"],
@@ -212,7 +196,7 @@ class AutheliaMetricsCoordinator(DataUpdateCoordinator[MetricsData]):
         if self._previous_event_counters is not None:
             for key, value in current.items():
                 prev = self._previous_event_counters[key]
-                diff = value - prev if value >= prev else value  # Reset
+                diff = value - prev if value >= prev else value
                 if diff > 0:
                     events[key] = int(diff)
         self._previous_event_counters = current
@@ -229,7 +213,7 @@ class AutheliaMetricsCoordinator(DataUpdateCoordinator[MetricsData]):
 
 
 class AutheliaHealthCoordinator(DataUpdateCoordinator[HealthResult]):
-    """/api/health – schlägt nie fehl, ,unreachable' ist ein gültiger Zustand."""
+    """Dieser Abruf löst nie einen Fehler aus. „unreachable“ ist ein gültiger Zustand."""
 
     config_entry: ConfigEntry
 
@@ -250,8 +234,6 @@ class AutheliaHealthCoordinator(DataUpdateCoordinator[HealthResult]):
 
 
 class AutheliaReleaseCoordinator(DataUpdateCoordinator[ReleaseInfo]):
-    """Neueste Authelia-Version von GitHub."""
-
     config_entry: ConfigEntry
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: AutheliaClient) -> None:
@@ -271,11 +253,6 @@ class AutheliaReleaseCoordinator(DataUpdateCoordinator[ReleaseInfo]):
             raise UpdateFailed(str(err)) from err
 
 
-# --------------------------------------------------------------------------- #
-# Agent (Authelia-Datenbank)
-# --------------------------------------------------------------------------- #
-
-
 @dataclass(slots=True)
 class AgentEvent:
     event_type: str
@@ -287,8 +264,6 @@ class AgentData:
     summary: dict[str, Any]
     events: list[AgentEvent]
     fetched_at: datetime
-
-    # -- bequeme Zugriffe --------------------------------------------------- #
 
     @property
     def logins(self) -> dict[str, Any]:
@@ -334,7 +309,7 @@ class AgentData:
         return self.logins.get("last_24h") or {}
 
     def logins_24h(self) -> int | None:
-        """Vollständige Anmeldungen: erfolgreiche 1FA- bzw. Passkey-Einträge."""
+        """Zählt erfolgreiche Einträge für 1FA und Passkey."""
         if not self.logins.get("supported"):
             return None
         total = 0
@@ -346,7 +321,7 @@ class AgentData:
 
 
 def classify_login(row: dict[str, Any]) -> str:
-    """Ordnet einen authentication_logs-Eintrag einem Event-Typ zu."""
+    """Liefert den Event-Typ für einen Eintrag aus authentication_logs."""
     kind = str(row.get("auth_type") or "").lower()
     if row.get("successful"):
         return EVENT_LOGIN_SUCCESSFUL
@@ -360,8 +335,6 @@ def classify_login(row: dict[str, Any]) -> str:
 
 
 class AutheliaAgentCoordinator(DataUpdateCoordinator[AgentData]):
-    """Pollt den Agent und leitet neue Log-Einträge und Sperren als Events ab."""
-
     config_entry: ConfigEntry
 
     def __init__(
@@ -388,7 +361,7 @@ class AutheliaAgentCoordinator(DataUpdateCoordinator[AgentData]):
             summary = await self.client.fetch_summary(self._since_id)
         except AutheliaAgentAuthError as err:
             self.auth_failed = True
-            raise UpdateFailed(f"{err} – Token in den Optionen prüfen") from err
+            raise UpdateFailed(f"{err}. Das Token in den Optionen prüfen.") from err
         except AutheliaError as err:
             raise UpdateFailed(str(err)) from err
         self.auth_failed = False
@@ -401,7 +374,8 @@ class AutheliaAgentCoordinator(DataUpdateCoordinator[AgentData]):
 
         if self._since_id is not None and latest_id is not None:
             if latest_id < self._since_id:
-                _LOGGER.info("Authelia-Log-IDs zurückgesetzt, setze Basis neu")
+                _LOGGER.info("Die Log-IDs von Authelia beginnen neu. Die Integration setzt "
+                             "eine neue Basis.")
             else:
                 for row in logins.get("events") or []:
                     events.append(
@@ -417,7 +391,8 @@ class AutheliaAgentCoordinator(DataUpdateCoordinator[AgentData]):
                         )
                     )
                 if logins.get("events_truncated"):
-                    _LOGGER.warning("Mehr neue Anmeldeeinträge als pro Abruf übertragen")
+                    _LOGGER.warning("Es gibt mehr neue Anmeldungen, als ein Abruf übertragen "
+                                    "kann.")
         if latest_id is not None:
             self._since_id = latest_id
 

@@ -1,5 +1,3 @@
-"""Binary-Sensoren."""
-
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
@@ -43,8 +41,6 @@ async def async_setup_entry(
 
 
 class AutheliaReachableSensor(AutheliaEntity[AutheliaHealthCoordinator], BinarySensorEntity):
-    """Liveness über /api/health."""
-
     _attr_translation_key = "reachable"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
@@ -61,7 +57,9 @@ class AutheliaReachableSensor(AutheliaEntity[AutheliaHealthCoordinator], BinaryS
 
 
 class AutheliaReadinessSensor(AutheliaEntity[AutheliaHealthCoordinator], BinarySensorEntity):
-    """Readiness über /api/health/verbose (nur falls vorhanden). on = Problem."""
+    """Diese Entität existiert nur, wenn Authelia /api/health/verbose hat. „An“ bedeutet:
+    Problem.
+    """
 
     _attr_translation_key = "readiness_problem"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
@@ -76,7 +74,7 @@ class AutheliaReadinessSensor(AutheliaEntity[AutheliaHealthCoordinator], BinaryS
 
 
 class AutheliaMetricsSensor(AutheliaEntity[AutheliaMetricsCoordinator], BinarySensorEntity):
-    """Ob der Telemetry-Endpoint Daten liefert (bleibt verfügbar, wenn nicht)."""
+    """Diese Entität bleibt auch ohne Daten verfügbar."""
 
     _attr_translation_key = "metrics_ok"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
@@ -100,8 +98,6 @@ class AutheliaMetricsSensor(AutheliaEntity[AutheliaMetricsCoordinator], BinarySe
 
 
 class AutheliaAgentReachableSensor(AutheliaEntity[AutheliaAgentCoordinator], BinarySensorEntity):
-    """Ob der Datenbank-Agent antwortet."""
-
     _attr_translation_key = "agent_ok"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -119,8 +115,6 @@ class AutheliaAgentReachableSensor(AutheliaEntity[AutheliaAgentCoordinator], Bin
 
 
 class AutheliaBanActiveSensor(AutheliaEntity[AutheliaAgentCoordinator], BinarySensorEntity):
-    """An, solange mindestens eine Benutzer- oder IP-Sperre aktiv ist."""
-
     _attr_translation_key = "ban_active"
     _attr_icon = "mdi:lock-alert"
 
@@ -136,7 +130,7 @@ class AutheliaBanActiveSensor(AutheliaEntity[AutheliaAgentCoordinator], BinarySe
 
 
 class AutheliaCloneWarningSensor(AutheliaEntity[AutheliaAgentCoordinator], BinarySensorEntity):
-    """WebAuthn-Klonwarnung: Signaturzähler eines Sicherheitsschlüssels ist inkonsistent."""
+    """Der Signaturzähler eines Sicherheitsschlüssels ist falsch. Es kann eine Kopie geben."""
 
     _attr_translation_key = "webauthn_clone_warning"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM

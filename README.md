@@ -11,7 +11,7 @@
   <a href="https://github.com/swater2k/ha-authelia/actions/workflows/validate.yml"><img src="https://github.com/swater2k/ha-authelia/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
 </p>
 
-A custom integration that brings your self-hosted [Authelia](https://www.authelia.com) SSO/2FA server into Home Assistant: login statistics, failed and banned attempts, authorization results, response times, health status and release updates. It also provides a security event entity, so you can trigger automations on failed logins.
+A custom integration that brings your self-hosted [Authelia](https://www.authelia.com) SSO/2FA server into Home Assistant. It shows login statistics, failed and banned attempts, authorization results, response times, health status and release updates. A security event entity can start automations after a failed login.
 
 > [!NOTE]
 > This is a community project and is not affiliated with or endorsed by the Authelia project.
@@ -19,14 +19,14 @@ A custom integration that brings your self-hosted [Authelia](https://www.autheli
 ## Features
 
 - **Security monitoring**: failed logins in rolling windows (5 min / 1 h / 24 h), successful logins, banned attempts, denied authorizations
-- **Security event entity**: fires on failed first factor, failed second factor, failed passkey and banned attempts – ready to use as an automation trigger
+- **Security event entity**: an event for each failed first factor, second factor or passkey, and for banned attempts. You can use it as a trigger.
 - **Counters** for first factor, second factor (TOTP, WebAuthn, Duo), passkeys, forward-auth results and HTTP requests
 - **Performance**: average login duration, average and p95 request duration over the last hour
-- **Health**: reachability via `/api/health`, readiness via `/api/health/verbose` (if available), telemetry status
+- **Health**: `/api/health`, `/api/health/verbose` (if available) and telemetry status
 - **Process diagnostics**: start time, memory, CPU time, file descriptors, network traffic, goroutines, Go version
 - **Update entity** based on the latest GitHub release
-- **Optional database agent**: active bans, login history with user and IP, 2FA devices, users without 2FA, security configuration, WebAuthn clone warnings and automatic version detection
-- **Repair issues** for users without second factor, legacy password hashes, a non-`deny` default policy, cloned WebAuthn credentials and a rejected agent token
+- **Optional database agent**: active bans, logins with user and IP address, 2FA devices, users without 2FA and security configuration. It also finds the version automatically and shows WebAuthn clone warnings.
+- **Repair issues** for security problems, for example users without second factor or old password hashes
 - Config flow, reconfiguration, options flow, diagnostics download
 - No credentials required, fully local polling (except the optional GitHub release check)
 
@@ -83,7 +83,7 @@ Copy `custom_components/authelia` into the `custom_components` folder of your Ho
 | Server uses HTTPS | off | Only if Authelia terminates TLS itself |
 | Verify SSL certificate | on | Disable for self-signed certificates |
 
-The setup validates both endpoints and tells you whether the telemetry port is unreachable, returns no Authelia metrics, or the health endpoint is unreachable.
+The setup tests the two endpoints. It shows if an endpoint is not available or if the telemetry port gives no Authelia metrics.
 
 ### Options
 
@@ -96,15 +96,16 @@ The setup validates both endpoints and tells you whether the telemetry port is u
 
 ## Database agent (optional)
 
-Authelia's metrics only contain counters. Details such as *who* failed to log in *from where*, active bans, registered 2FA devices or users without a second factor live in Authelia's storage database, user database and configuration. The **Authelia HA Agent** is a small companion service that runs next to Authelia and exposes this data read-only to Home Assistant.
+Authelia's metrics only contain counters. They do not show the user or the IP address of a failed login. They also do not show active bans, 2FA devices or users without a second factor. This data is in the databases and the configuration of Authelia. The **Authelia HA Agent** is a small service on the Authelia host. It gives this data to Home Assistant and is read-only.
 
-- Single Python file, runs as a systemd service (Python ≥ 3.11; `python3-yaml` for users and configuration, installed automatically on Debian/Ubuntu)
+- Single Python file, runs as a systemd service (Python 3.11 or newer). For users and configuration it needs `python3-yaml`. The installer adds this package on Debian and Ubuntu.
 - Opens the SQLite database strictly read-only (`mode=ro`, `query_only`)
 - Reads the file user database (`authentication_backend.file`) and an allow-list of non-secret configuration values
-- Protected by a bearer token; optional HTTPS
-- Never exposes TOTP secrets, WebAuthn keys, password hashes (only the algorithm), e-mail addresses, request URIs, OAuth2/OIDC sessions or any secret from the configuration
-- Detects the installed Authelia version via `authelia --version`, so the update entity works without manual input
-- Supports the **SQLite** storage backend (`storage.local`) and the **file** authentication backend; with LDAP, users are not available
+- A bearer token protects the agent. HTTPS is optional.
+- Never gives TOTP secrets, WebAuthn keys, e-mail addresses, request URIs, OAuth2/OIDC sessions or secrets from the configuration
+- Gives only the algorithm of a password hash, never the hash
+- Finds the Authelia version with `authelia --version`. The update entity then needs no manual input.
+- Supports the **SQLite** storage backend (`storage.local`) and the **file** authentication backend. With LDAP, there is no user data.
 
 ### Install the agent
 
@@ -114,7 +115,7 @@ Run inside the Authelia host or LXC as root:
 curl -fsSL https://raw.githubusercontent.com/swater2k/ha-authelia/main/agent/install.sh | bash
 ```
 
-The installer places the agent in `/opt/authelia-ha-agent`, generates a random token in `/etc/authelia-ha-agent/agent.env`, enables the `authelia-ha-agent` service on port `9960` and prints URL and token.
+The installer copies the agent to `/opt/authelia-ha-agent` and writes a random token to `/etc/authelia-ha-agent/agent.env`. Then it starts the `authelia-ha-agent` service on port `9960` and shows the URL and the token.
 
 Options: `--port <port>`, `--db <path>`, `--config <path>`, `--rotate-token`. Running the installer again updates the agent and keeps the token.
 
@@ -126,14 +127,14 @@ curl -s http://127.0.0.1:9960/health
 
 ### Connect it to Home Assistant
 
-**Settings → Devices & services → Authelia → Configure** and enter **Agent URL** (e.g. `http://192.168.1.10:9960`) and **Agent token**. The connection is validated before saving.
+**Settings → Devices & services → Authelia → Configure** and enter **Agent URL** (for example `http://192.168.1.10:9960`) and **Agent token**. The integration tests the connection before it saves the data.
 
 > [!IMPORTANT]
-> The agent exposes usernames and IP addresses. Only make port `9960` reachable from Home Assistant (for example with a firewall rule) and never publish it through a reverse proxy or tunnel. Use `AGENT_TLS_CERT` / `AGENT_TLS_KEY` in `agent.env` if you want HTTPS inside your LAN.
+> The agent gives usernames and IP addresses. Permit access to port `9960` only from Home Assistant, for example with a firewall rule. Never publish the port through a reverse proxy or a tunnel. For HTTPS in your LAN, set `AGENT_TLS_CERT` and `AGENT_TLS_KEY` in `agent.env`.
 
 ## Entities
 
-All entities belong to a single **Authelia** service device. Entities marked with ✗ are disabled by default and can be enabled in the entity settings.
+All entities belong to a single **Authelia** service device. By default, entities with ✗ are off. You can enable them in the entity settings.
 
 ### Security
 
@@ -173,7 +174,7 @@ All entities belong to a single **Authelia** service device. Entities marked wit
 
 ### Database agent
 
-Only created when the agent is configured.
+These entities need the agent.
 
 | Entity | Type | Default |
 |---|---|---|
@@ -212,7 +213,7 @@ Only created when the agent is configured.
 | Password policy (`zxcvbn`, `standard`, `disabled`) | sensor (diagnostic) | ✓ |
 | Notifier (storage, log level, telemetry as attributes) | sensor (diagnostic) | ✗ |
 
-With the agent, *Failed logins (24 h)*, *Successful logins (24 h)* and *Banned attempts (24 h)* are calculated from the database and survive Home Assistant restarts. The attribute `source` shows whether a value comes from `database` or `metrics`.
+With the agent, the 24 h values for failed logins, successful logins and banned attempts come from the database. They stay correct after a restart of Home Assistant. The attribute `source` shows the source: `database` or `metrics`.
 
 ### Health & diagnostics
 
@@ -225,11 +226,11 @@ With the agent, *Failed logins (24 h)*, *Successful logins (24 h)* and *Banned a
 | Memory usage | sensor (diagnostic) | ✓ |
 | Latest version | sensor (diagnostic) | ✓ |
 | Heap allocated, CPU time, open file descriptors, network received/sent, goroutines, Go version, health check latency | sensor (diagnostic) | ✗ |
-| Authelia | update | ✓ (with agent, or if the installed version is set) |
+| Authelia | update | ✓ (needs the agent or a version in the options) |
 
 ## Security event
 
-The event entity fires for new authentication activity since the last poll. Its data source depends on whether the database agent is configured.
+The event entity sends events for new logins since the last poll. The data comes from the agent or from the metrics.
 
 | Event type | Meaning | Without agent | With agent |
 |---|---|---|---|
@@ -241,7 +242,7 @@ The event entity fires for new authentication activity since the last poll. Its 
 | `ban_created` | New user or IP ban | – | ✓ |
 
 **Without agent**, each event carries `count` (new occurrences since the last poll).
-**With agent**, one event is fired per log entry with `username`, `remote_ip`, `auth_type`, `time` and `method`; `ban_created` carries `kind` (`user`/`ip`), `subject`, `expires`, `permanent`, `source` and `reason`.
+**With agent**, there is one event for each log entry with `username`, `remote_ip`, `auth_type`, `time` and `method`. `ban_created` has `kind` (`user`/`ip`), `subject`, `expires`, `permanent`, `source` and `reason`.
 
 The entity ID depends on your Home Assistant language, e.g. `event.authelia_security_event` (English) or `event.authelia_sicherheitsereignis` (German).
 
@@ -272,11 +273,11 @@ automation:
 
 ## Repair issues
 
-With the database agent, the integration reports security findings under **Settings → Repairs**. Issues disappear automatically once the cause is fixed.
+With the agent, the integration shows security problems in **Settings → Repairs**. An issue goes away automatically when you correct the cause.
 
 | Issue | Severity |
 |---|---|
-| Active users without second factor (can be disabled in the options) | warning |
+| Active users without second factor (you can turn this off in the options) | warning |
 | Users with a password hash algorithm that is no longer recommended | warning |
 | `access_control.default_policy` is not `deny` | warning |
 | WebAuthn credential flagged as possibly cloned | error |
@@ -284,11 +285,11 @@ With the database agent, the integration reports security findings under **Setti
 
 ## Limitations
 
-- **Installed version**: Authelia does not expose its version through an unauthenticated endpoint. Without the agent, the installed version has to be entered in the options and kept up to date manually.
-- **Rolling windows** from metrics are kept in memory and need time to fill up after a Home Assistant restart. With the agent, the 24 h values come from the database instead.
+- **Installed version**: Authelia shows its version only after a login. Without the agent, you must enter the version in the options after each update.
+- **Rolling windows** from metrics stay in memory. After a restart of Home Assistant, they are not complete until the window time is over. With the agent, the 24 h values come from the database.
 - **Agent backends**: the agent supports the SQLite storage backend and the file authentication backend. With LDAP, user entities stay unavailable.
-- **Users without 2FA** does not evaluate access control rules: a user who only needs `one_factor` resources is reported as well. Disable the warning in the options if that is intended.
-- **Counter resets**: Authelia's counters restart at zero when Authelia restarts. Total sensors use `total_increasing`, which Home Assistant handles automatically; rolling windows and events compensate for resets.
+- **Users without 2FA** ignores access control rules. Thus, the integration also reports a user who needs only `one_factor` resources. You can turn off the warning in the options.
+- **Counter resets**: the counters start at zero when Authelia starts. Total sensors use `total_increasing`, and Home Assistant corrects the reset. The integration corrects rolling windows and events.
 - **No user or IP details without agent**: bans, 2FA devices and login history are only available through the database agent.
 
 ## Removal
@@ -306,12 +307,12 @@ With the database agent, the integration reports security findings under **Setti
 
 ## Troubleshooting
 
-- **"Telemetry endpoint not reachable"**: check that `telemetry.metrics.enabled` is `true`, Authelia was restarted, and no firewall blocks the telemetry port.
+- **"Telemetry endpoint not reachable"**: make sure that `telemetry.metrics.enabled` is `true` and that no firewall blocks the port. Restart Authelia after a change of the configuration.
 - **"Provides no Authelia metrics"**: the configured port answers but is not Authelia's telemetry endpoint.
 - **"Token rejected by the agent"**: compare with `grep AGENT_TOKEN /etc/authelia-ha-agent/agent.env`.
 - **Agent reports a database error**: check `journalctl -u authelia-ha-agent` and the `AUTHELIA_DB` path.
 - **User and configuration entities are unknown**: `python3-yaml` is missing on the Authelia host (`apt install python3-yaml`) or `AUTHELIA_CONFIG` points to the wrong file. The diagnostics download shows the reason under `agent.users.error`.
-- **Diagnostics**: Settings → Devices & services → Authelia → ⋮ → Download diagnostics (the host is redacted).
+- **Diagnostics**: Settings → Devices & services → Authelia → ⋮ → Download diagnostics. The file does not contain the host.
 - **Debug logging**:
 
   ```yaml

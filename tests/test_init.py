@@ -1,5 +1,3 @@
-"""Setup, Entities, Events, Unload."""
-
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntryState
@@ -19,21 +17,19 @@ async def test_setup_and_entities(hass: HomeAssistant, mock_authelia, config_ent
     await _setup(hass, config_entry)
     assert config_entry.state is ConfigEntryState.LOADED
 
-    assert hass.states.get("binary_sensor.authelia_erreichbar") is None  # Sprache = en
+    assert hass.states.get("binary_sensor.authelia_erreichbar") is None
     assert hass.states.get("binary_sensor.authelia_reachable").state == "on"
     assert hass.states.get("binary_sensor.authelia_telemetry").state == "on"
-    # verbose liefert 404 -> keine Readiness-Entity
     assert hass.states.get("binary_sensor.authelia_readiness_problem") is None
 
     assert hass.states.get("sensor.authelia_first_factor_successful").state == "1.0"
     assert hass.states.get("sensor.authelia_first_factor_failed").state == "1.0"
     assert hass.states.get("sensor.authelia_second_factor_successful").state == "1.0"
-    # authz fehlt in der Ausgabe -> 0 statt unavailable
     ids = sorted(hass.states.async_entity_ids())
     assert "sensor.authelia_failed_logins_5_min" in ids, ids
     assert hass.states.get("sensor.authelia_started").state.startswith("2026-09-17")
     assert hass.states.get("sensor.authelia_latest_version").state == "4.39.27"
-    assert hass.states.get("update.authelia").state == "off"  # aktuell
+    assert hass.states.get("update.authelia").state == "off"
 
     reg = er.async_get(hass)
     requests = reg.async_get("sensor.authelia_http_requests")
@@ -98,7 +94,6 @@ async def test_diagnostics(hass: HomeAssistant, mock_authelia, config_entry) -> 
 async def test_setup_succeeds_without_authelia_metrics(
     hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
-    """Frisch gestartetes Authelia: Endpoint da, Zähler noch nicht."""
     from .conftest import GITHUB_URL, HEALTH_URL, METRICS_URL, RELEASE_JSON
 
     fresh = "# TYPE go_goroutines gauge\ngo_goroutines 21\n"
@@ -113,11 +108,9 @@ async def test_setup_succeeds_without_authelia_metrics(
     telemetry = hass.states.get("binary_sensor.authelia_telemetry")
     assert telemetry.state == "on"
     assert telemetry.attributes["waiting_for_first_event"] is True
-    # Zähler stehen auf 0 statt "nicht verfügbar"
     assert hass.states.get("sensor.authelia_first_factor_failed").state == "0.0"
     assert hass.states.get("binary_sensor.authelia_reachable").state == "on"
 
-    # Sobald Authelia Ereignisse zählt, verschwindet der Wartezustand
     aioclient_mock.clear_requests()
     aioclient_mock.get(METRICS_URL, text=REAL_METRICS)
     await config_entry.runtime_data.metrics.async_refresh()

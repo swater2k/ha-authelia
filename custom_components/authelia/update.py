@@ -1,8 +1,7 @@
-"""Update-Entity.
+"""Update-Entität.
 
-Authelia stellt seine Version über keinen unauthentifizierten Endpoint bereit.
-Die installierte Version kommt daher vom Agent (``authelia --version``) oder
-– ohne Agent – aus den Optionen.
+Authelia zeigt seine Version nur nach einer Anmeldung. Deshalb kommt die Version vom Agent
+(``authelia --version``) oder aus den Optionen.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ async def async_setup_entry(
 
 
 class AutheliaUpdate(AutheliaEntity[AutheliaReleaseCoordinator], UpdateEntity):
-    _attr_name = None  # Entity heißt wie das Gerät
+    _attr_name = None  # Die Entität hat den Namen des Geräts.
     _attr_device_class = UpdateDeviceClass.FIRMWARE
 
     def __init__(
@@ -52,7 +51,6 @@ class AutheliaUpdate(AutheliaEntity[AutheliaReleaseCoordinator], UpdateEntity):
 
     @property
     def installed_version(self) -> str | None:
-        """Vom Agent ermittelt (automatisch) – sonst manuell aus den Optionen."""
         agent = self._agent
         if agent is not None and agent.data is not None and agent.data.authelia_version:
             return agent.data.authelia_version

@@ -1,7 +1,6 @@
-"""Async-Client für Authelia (Metrics, Health) und GitHub-Releases.
+"""Client für Authelia (Metrics, Health) und für GitHub-Releases.
 
-Keine Home-Assistant-Imports: Die Session wird von außen hereingereicht
-(in HA über ``async_get_clientsession``).
+Dieses Modul importiert Home Assistant nicht. Der Aufrufer liefert die Session.
 """
 
 from __future__ import annotations
@@ -19,35 +18,35 @@ DEFAULT_TIMEOUT = 10
 
 
 def _describe(err: BaseException, timeout: aiohttp.ClientTimeout) -> str:
-    """Lesbare Ursache; TimeoutError hat von sich aus keinen Text."""
+    """Ein TimeoutError hat keinen Text. Deshalb liefert diese Funktion die Ursache."""
     if isinstance(err, (TimeoutError, asyncio.TimeoutError)):
         return f"Zeitüberschreitung nach {timeout.total:g} s"
     return str(err) or type(err).__name__
 
 
 class AutheliaError(Exception):
-    """Basisfehler."""
+    pass
 
 
 class AutheliaConnectionError(AutheliaError):
-    """Host nicht erreichbar / Timeout / TLS-Fehler."""
+    pass
 
 
 class AutheliaMetricsError(AutheliaError):
-    """Metrics-Endpoint antwortet, liefert aber keine Authelia-Metriken."""
+    """Der Endpunkt antwortet, aber er liefert keine Metriken von Authelia."""
 
 
 class AutheliaAgentAuthError(AutheliaError):
-    """Agent lehnt das Token ab."""
+    pass
 
 
 class AutheliaAgentError(AutheliaError):
-    """Agent antwortet unerwartet (falsche API-Version, DB-Fehler, ...)."""
+    """Beispiele: falsche API-Version, Fehler in der Datenbank."""
 
 
 class HealthState(StrEnum):
     OK = "ok"
-    UNHEALTHY = "unhealthy"  # z. B. 503 bei /api/health/verbose
+    UNHEALTHY = "unhealthy"  # Beispiel: 503 bei /api/health/verbose
     UNREACHABLE = "unreachable"
 
 
@@ -62,7 +61,7 @@ class HealthResult:
 
 @dataclass(frozen=True, slots=True)
 class ReleaseInfo:
-    version: str  # ohne führendes "v"
+    version: str  # Ohne „v“ am Anfang
     name: str
     url: str
     published_at: str
@@ -70,8 +69,6 @@ class ReleaseInfo:
 
 
 class AutheliaClient:
-    """Dünner Wrapper um die HTTP-Aufrufe."""
-
     def __init__(
         self,
         session: aiohttp.ClientSession,
@@ -87,8 +84,6 @@ class AutheliaClient:
         self._ssl: bool | None = None if verify_ssl else False
         self._timeout = aiohttp.ClientTimeout(total=timeout)
 
-    # ------------------------------------------------------------------ #
-
     async def fetch_metrics_text(self) -> str:
         try:
             async with self._session.get(
@@ -96,7 +91,7 @@ class AutheliaClient:
             ) as resp:
                 if resp.status == 404:
                     raise AutheliaMetricsError(
-                        f"{self.metrics_url} liefert 404 – falscher Pfad?"
+                        f"{self.metrics_url} liefert 404. Der Pfad ist wahrscheinlich falsch."
                     )
                 resp.raise_for_status()
                 return await resp.text()
@@ -104,30 +99,28 @@ class AutheliaClient:
             raise
         except (TimeoutError, aiohttp.ClientError) as err:
             raise AutheliaConnectionError(
-                f"Metrics nicht erreichbar ({self.metrics_url}): {_describe(err, self._timeout)}"
+                f"Die Metriken sind nicht erreichbar ({self.metrics_url}): "
+                f"{_describe(err, self._timeout)}"
             ) from err
 
     async def fetch_metrics(self, *, require_authelia: bool = True) -> AutheliaMetrics:
-        """Metriken abrufen.
+        """Ruft die Metriken ab.
 
-        ``require_authelia`` trennt zwei Situationen: Bei der Einrichtung soll
-        ein falscher Port sofort auffallen. Im laufenden Betrieb ist ein
-        Endpoint ohne ``authelia_*``-Familien dagegen normal, solange Authelia
-        nach einem Neustart noch keine Anfrage verarbeitet hat – die Zähler
-        entstehen erst beim ersten Ereignis.
+        Bei der Einrichtung muss ``require_authelia`` an sein, um einen falschen Port zu erkennen.
+        Im Betrieb können die Familien ``authelia_*`` fehlen. Authelia erzeugt die Zähler erst
+        beim ersten Ereignis nach einem Neustart.
         """
         text = await self.fetch_metrics_text()
         try:
             metrics = AutheliaMetrics.from_text(text)
         except MetricsParseError as err:
-            raise AutheliaMetricsError(f"Antwort ist kein Prometheus-Format: {err}") from err
+            raise AutheliaMetricsError(f"Die Antwort hat kein Prometheus-Format: {err}") from err
         if require_authelia and not metrics.has_authelia_metrics:
             raise AutheliaMetricsError(
-                "Endpoint liefert keine authelia_*-Metriken – ist es der Authelia-Telemetry-Port?"
+                "Der Endpoint liefert keine Metriken authelia_*. Der Port muss der "
+                "Telemetry-Port von Authelia sein."
             )
         return metrics
-
-    # ------------------------------------------------------------------ #
 
     async def _probe(self, url: str) -> tuple[int | None, float | None]:
         loop = asyncio.get_running_loop()
@@ -140,7 +133,7 @@ class AutheliaClient:
             return None, None
 
     async def check_health(self, *, verbose: bool = True) -> HealthResult:
-        """/api/health (Liveness) und optional /api/health/verbose (Readiness)."""
+        """Prüft /api/health und optional /api/health/verbose."""
         status, latency = await self._probe(self.health_url)
         if status is None:
             return HealthResult(HealthState.UNREACHABLE, None, None)
@@ -164,8 +157,6 @@ class AutheliaClient:
             verbose_ok,
         )
 
-    # ------------------------------------------------------------------ #
-
     async def fetch_latest_release(self) -> ReleaseInfo:
         headers = {"Accept": "application/vnd.github+json"}
         try:
@@ -176,7 +167,7 @@ class AutheliaClient:
                 data = await resp.json()
         except (TimeoutError, aiohttp.ClientError) as err:
             raise AutheliaConnectionError(
-                f"GitHub nicht erreichbar: {_describe(err, self._timeout)}"
+                f"GitHub ist nicht erreichbar: {_describe(err, self._timeout)}"
             ) from err
         tag = str(data.get("tag_name", ""))
         return ReleaseInfo(
@@ -189,8 +180,6 @@ class AutheliaClient:
 
 
 class AutheliaAgentClient:
-    """Client für den Authelia HA Agent (read-only Datenbank-Bridge)."""
-
     def __init__(
         self,
         session: aiohttp.ClientSession,
@@ -220,22 +209,23 @@ class AutheliaAgentClient:
                 timeout=self._timeout,
             ) as resp:
                 if resp.status == 401:
-                    raise AutheliaAgentAuthError("Agent-Token abgelehnt")
+                    raise AutheliaAgentAuthError("Der Agent akzeptiert das Token nicht")
                 if resp.status == 503:
                     detail = (await resp.json(content_type=None)).get("detail", "")
-                    raise AutheliaAgentError(f"Agent meldet Datenbankfehler: {detail}")
+                    raise AutheliaAgentError("Der Agent meldet einen Fehler der Datenbank: "
+                                             f"{detail}")
                 if resp.status != 200:
-                    raise AutheliaAgentError(f"Agent antwortet mit HTTP {resp.status}")
+                    raise AutheliaAgentError(f"Der Agent antwortet mit HTTP {resp.status}")
                 data = await resp.json(content_type=None)
         except AutheliaError:
             raise
         except (TimeoutError, aiohttp.ClientError) as err:
             raise AutheliaConnectionError(
-                f"Agent nicht erreichbar ({self.url}): {_describe(err, self._timeout)}"
+                f"Der Agent ist nicht erreichbar ({self.url}): {_describe(err, self._timeout)}"
             ) from err
         except ValueError as err:
-            raise AutheliaAgentError("Agent liefert kein JSON") from err
+            raise AutheliaAgentError("Der Agent liefert kein JSON") from err
         if not isinstance(data, dict) or data.get("api_version") != self._api_version:
             found = data.get("api_version") if isinstance(data, dict) else "?"
-            raise AutheliaAgentError(f"Inkompatible Agent-API-Version: {found}")
+            raise AutheliaAgentError(f"Diese API-Version des Agents passt nicht: {found}")
         return data

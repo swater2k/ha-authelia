@@ -1,13 +1,8 @@
-"""Parser für das Prometheus-Textformat und Authelia-Metrik-Modell.
+"""Parser für das Prometheus-Textformat und Modell der Metriken von Authelia.
 
-Bewusst ohne externe Abhängigkeiten (kein prometheus_client) und ohne
-Home-Assistant-Imports, damit das Modul isoliert testbar bleibt.
-
-Namens-Normalisierung: Authelia registriert seine Metriken mit dem Prefix
-``authelia_``. Ob Counter ein ``_total``- und Histogramme ein ``_seconds``-
-Suffix tragen, hängt von Version und Exposition ab. Deshalb werden alle
-Familien auf einen Basisnamen normalisiert (z. B. ``authelia_authn_total`` ->
-``authn``), sodass der restliche Code davon unabhängig ist.
+Dieses Modul importiert Home Assistant nicht. Die Endungen ``_total`` und ``_seconds`` hängen von
+der Version von Authelia ab. Deshalb nutzt das Modell kurze Namen, zum Beispiel ``authn`` für
+``authelia_authn_total``.
 """
 
 from __future__ import annotations
@@ -21,7 +16,7 @@ _SUMMARY_SUFFIXES = ("_sum", "_count")
 
 
 class MetricsParseError(ValueError):
-    """Die Antwort ist kein gültiges Prometheus-Textformat."""
+    pass
 
 
 Labels = tuple[tuple[str, str], ...]
@@ -29,37 +24,26 @@ Labels = tuple[tuple[str, str], ...]
 
 @dataclass(frozen=True, slots=True)
 class Sample:
-    """Ein einzelner Messwert."""
-
     name: str
     labels: Labels
     value: float
 
     def label(self, key: str) -> str | None:
-        """Wert eines Labels oder None."""
         for k, v in self.labels:
             if k == key:
                 return v
         return None
 
     def matches(self, filters: dict[str, str]) -> bool:
-        """True, wenn alle Label-Filter zutreffen."""
         return all(self.label(k) == v for k, v in filters.items())
 
 
 @dataclass(slots=True)
 class MetricFamily:
-    """Eine Metrik-Familie (alle Samples eines Namens inkl. Suffixe)."""
-
     name: str
     type: str = "untyped"
     help: str = ""
     samples: list[Sample] = field(default_factory=list)
-
-
-# --------------------------------------------------------------------------- #
-# Low-Level-Parser
-# --------------------------------------------------------------------------- #
 
 
 def _parse_value(raw: str) -> float:
@@ -77,7 +61,7 @@ def _parse_value(raw: str) -> float:
 
 
 def _parse_labels(text: str, pos: int, line: str) -> tuple[Labels, int]:
-    """Parst ``{a="b",c="d"}`` ab ``pos`` (zeigt auf ``{``)."""
+    """``pos`` ist die Position von ``{``."""
     labels: list[tuple[str, str]] = []
     pos += 1
     length = len(text)
@@ -126,12 +110,11 @@ def _parse_sample_line(line: str) -> Sample:
         name, labels, rest = parts[0], (), parts[1:]
     if not rest:
         raise MetricsParseError(f"Sample ohne Wert: {line!r}")
-    # optionaler Timestamp (rest[1]) wird ignoriert
+    # Der Parser ignoriert den optionalen Zeitstempel in rest[1].
     return Sample(name=name, labels=labels, value=_parse_value(rest[0]))
 
 
 def parse_prometheus_text(text: str) -> dict[str, MetricFamily]:
-    """Parst Prometheus-Text in Familien, Schlüssel = Original-Familienname."""
     families: dict[str, MetricFamily] = {}
 
     def family_for(sample_name: str) -> MetricFamily:
@@ -168,17 +151,11 @@ def parse_prometheus_text(text: str) -> dict[str, MetricFamily]:
     return families
 
 
-# --------------------------------------------------------------------------- #
-# Authelia-Modell
-# --------------------------------------------------------------------------- #
-
-
 def normalize_name(name: str) -> str:
-    """``authelia_authn_duration_seconds`` -> ``authn_duration``.
+    """``authelia_authn_duration_seconds`` -> ``authn_duration``
 
-    Nur ``authelia_``-Familien werden normalisiert. Fremde Familien
-    (``go_*``, ``process_*``) behalten ihren Namen, sonst kollidiert z. B.
-    ``go_memstats_alloc_bytes_total`` mit ``go_memstats_alloc_bytes``.
+    Andere Familien (``go_*``, ``process_*``) behalten ihren Namen. Sonst haben
+    ``go_memstats_alloc_bytes_total`` und ``go_memstats_alloc_bytes`` den gleichen Namen.
     """
     if not name.startswith(PREFIX):
         return name
@@ -191,7 +168,7 @@ def normalize_name(name: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Histogram:
-    """Kumulatives Histogramm (seit Authelia-Start)."""
+    """Zählt seit dem Start von Authelia."""
 
     buckets: tuple[tuple[float, float], ...]  # (le, kumulative Anzahl), sortiert
     sum: float
@@ -199,15 +176,14 @@ class Histogram:
 
     @property
     def average(self) -> float | None:
-        """Mittelwert oder None ohne Beobachtungen."""
         return self.sum / self.count if self.count else None
 
     def quantile(self, q: float) -> float | None:
-        """Quantil-Schätzung wie PromQL ``histogram_quantile``."""
+        """Rechnet wie ``histogram_quantile`` in PromQL."""
         return estimate_quantile(self.buckets, q)
 
     def minus(self, older: Histogram) -> Histogram | None:
-        """Differenz zu einem älteren Stand; None bei Reset."""
+        """Liefert None nach einem Reset der Zähler."""
         if self.count < older.count:
             return None
         old = dict(older.buckets)
@@ -218,7 +194,7 @@ class Histogram:
 def estimate_quantile(
     buckets: tuple[tuple[float, float], ...], q: float
 ) -> float | None:
-    """Lineare Interpolation innerhalb des Ziel-Buckets."""
+    """Interpoliert linear innerhalb des Buckets."""
     if not buckets:
         return None
     total = buckets[-1][1]
@@ -229,7 +205,7 @@ def estimate_quantile(
     for le, count in buckets:
         if count >= rank:
             if math.isinf(le):
-                return prev_le  # obere Grenze unbekannt
+                return prev_le  # Dieser Bucket hat keine obere Grenze.
             if count == prev_count:
                 return le
             return prev_le + (le - prev_le) * (rank - prev_count) / (count - prev_count)
@@ -238,8 +214,6 @@ def estimate_quantile(
 
 
 class AutheliaMetrics:
-    """Normalisierte Sicht auf einen /metrics-Abruf."""
-
     def __init__(self, families: dict[str, MetricFamily]) -> None:
         self._families: dict[str, MetricFamily] = {}
         self.raw_family_names = sorted(families)
@@ -251,11 +225,8 @@ class AutheliaMetrics:
     def from_text(cls, text: str) -> AutheliaMetrics:
         return cls(parse_prometheus_text(text))
 
-    # -- Allgemein ---------------------------------------------------------- #
-
     @property
     def has_authelia_metrics(self) -> bool:
-        """True, wenn mindestens eine ``authelia_``-Familie vorhanden ist."""
         return any(n.startswith(PREFIX) for n in self.raw_family_names)
 
     def has(self, name: str) -> bool:
@@ -265,20 +236,17 @@ class AutheliaMetrics:
         return self._families.get(name)
 
     def label_values(self, name: str, label: str) -> set[str]:
-        """Alle vorkommenden Werte eines Labels."""
         fam = self._families.get(name)
         if fam is None:
             return set()
         return {v for s in fam.samples if (v := s.label(label)) is not None}
 
-    # -- Counter / Gauge ---------------------------------------------------- #
-
     def value(self, name: str, **filters: str) -> float | None:
-        """Summe aller passenden Samples; None wenn Familie fehlt.
+        """Liefert die Summe aller passenden Samples.
 
-        Fehlt die Familie komplett -> None (Metrik nicht exponiert).
-        Existiert sie, aber kein Label passt -> 0.0 (noch kein Ereignis).
-        Für Histogramm-Familien wird ``_count`` summiert.
+        None: Die Familie fehlt.
+        0.0: Die Familie existiert, aber kein Label passt.
+        Bei einem Histogramm gilt die Summe von ``_count``.
         """
         fam = self._families.get(name)
         if fam is None:
@@ -293,10 +261,7 @@ class AutheliaMetrics:
                 total += sample.value
         return total
 
-    # -- Histogramme -------------------------------------------------------- #
-
     def histogram(self, name: str, **filters: str) -> Histogram | None:
-        """Aggregiertes Histogramm über alle passenden Label-Kombinationen."""
         fam = self._families.get(name)
         if fam is None:
             return None

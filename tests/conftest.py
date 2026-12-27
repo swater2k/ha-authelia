@@ -1,5 +1,3 @@
-"""Gemeinsame Fixtures."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -49,7 +47,7 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 @pytest.fixture
 def mock_authelia(aioclient_mock):
-    """Authelia-Endpunkte mit echter 4.39.27-Ausgabe."""
+    """Die Antworten stammen von Authelia 4.39.27."""
     aioclient_mock.get(METRICS_URL, text=REAL_METRICS)
     aioclient_mock.get(HEALTH_URL, text="OK")
     aioclient_mock.get(f"{HEALTH_URL}/verbose", status=404)

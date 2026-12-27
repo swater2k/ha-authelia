@@ -1,5 +1,3 @@
-"""Config-, Reconfigure- und Options-Flow."""
-
 from __future__ import annotations
 
 import logging
@@ -82,7 +80,7 @@ def _normalize(user_input: dict[str, Any]) -> dict[str, Any]:
 
 
 async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, str]:
-    """Gibt Fehler-Dict zurück (leer = ok)."""
+    """Liefert ein leeres Dict, wenn die Eingabe richtig ist."""
     metrics_url, health_url, _ = build_urls(data)
     client = AutheliaClient(
         async_get_clientsession(hass, verify_ssl=data[CONF_VERIFY_SSL]),

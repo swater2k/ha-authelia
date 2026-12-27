@@ -1,5 +1,3 @@
-"""Event-Entity für fehlgeschlagene Anmeldungen und Sperren."""
-
 from __future__ import annotations
 
 from homeassistant.components.event import EventEntity
@@ -27,10 +25,10 @@ async def async_setup_entry(
 
 
 class AutheliaSecurityEvent(AutheliaEntity[AutheliaMetricsCoordinator], EventEntity):
-    """Feuert pro Abruf, wenn neue Fehlversuche/Sperren gezählt wurden.
+    """Löst bei jedem Abruf mit neuen Fehlversuchen oder Sperren ein Ereignis aus.
 
-    Die Metriken enthalten weder Benutzer noch IP – das Event trägt nur die
-    Anzahl seit dem letzten Abruf.
+    Die Metriken enthalten keinen Benutzer und keine IP-Adresse. Deshalb enthält das Ereignis nur
+    die Anzahl.
     """
 
     _attr_translation_key = "security"
@@ -47,10 +45,10 @@ class AutheliaSecurityEvent(AutheliaEntity[AutheliaMetricsCoordinator], EventEnt
 
 
 class AutheliaAgentSecurityEvent(AutheliaEntity[AutheliaAgentCoordinator], EventEntity):
-    """Sicherheitsereignisse aus der Authelia-Datenbank – mit Benutzer und IP.
+    """Ereignisse aus der Datenbank, mit Benutzer und IP-Adresse.
 
-    Gleiche Unique-ID wie die Metrics-Variante: Automationen bleiben gültig,
-    wenn der Agent nachträglich eingerichtet wird.
+    Die eindeutige ID ist gleich wie bei der Variante mit Metriken. Deshalb funktionieren
+    Automationen weiter, wenn der Benutzer den Agent später einrichtet.
     """
 
     _attr_translation_key = "security"
@@ -61,7 +59,7 @@ class AutheliaAgentSecurityEvent(AutheliaEntity[AutheliaAgentCoordinator], Event
 
     @property
     def available(self) -> bool:
-        return True  # Events bleiben auswertbar, auch wenn ein Abruf fehlschlägt
+        return True  # Die Entität bleibt auch bei einem fehlgeschlagenen Abruf verfügbar.
 
     @callback
     def _handle_coordinator_update(self) -> None:

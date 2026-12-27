@@ -1,5 +1,3 @@
-"""Tests für Parser und Authelia-Modell."""
-
 import math
 from pathlib import Path
 
@@ -44,7 +42,7 @@ def test_counters(metrics: AutheliaMetrics) -> None:
     assert metrics.value("authn", success="false") == 9
     assert metrics.value("authn", banned="true") == 2
     assert metrics.value("authn_second_factor", success="true", type="totp") == 30
-    assert metrics.value("authn_second_factor", type="duo") == 0  # Familie da, Label nicht
+    assert metrics.value("authn_second_factor", type="duo") == 0
     assert metrics.value("authz", code="401") == 35
     assert metrics.value("request") == 992
     assert metrics.value("does_not_exist") is None
@@ -65,7 +63,6 @@ def test_histogram(metrics: AutheliaMetrics) -> None:
     assert ok.average == pytest.approx(17.5 / 42)
     p50 = ok.quantile(0.5)
     assert 0.25 < p50 < 0.5
-    # Histogramm-Familie liefert bei value() die Anzahl
     assert metrics.value("authn_duration", success="false") == 9
 
 
@@ -76,7 +73,7 @@ def test_histogram_minus_and_reset(metrics: AutheliaMetrics) -> None:
     ).histogram("authn_duration")
     diff = newer.minus(older)
     assert diff is not None and diff.count == 2
-    assert older.minus(newer) is None  # Reset erkannt
+    assert older.minus(newer) is None
 
 
 def test_total_and_seconds_suffixes() -> None:
@@ -94,7 +91,7 @@ authelia_authn_duration_seconds_count{success="true"} 5
 
 
 def test_counter_without_type_and_total_suffix() -> None:
-    # Moderne Exposition: TYPE-Name ohne _total, Sample mit _total
+    # Neue Versionen lassen _total im TYPE-Namen weg.
     text = '# TYPE authelia_authz counter\nauthelia_authz_total{code="200"} 3\n'
     m = AutheliaMetrics.from_text(text)
     assert m.value("authz", code="200") == 3
@@ -117,7 +114,6 @@ def test_invalid(bad: str) -> None:
 def test_quantile_edge_cases() -> None:
     assert estimate_quantile((), 0.5) is None
     assert estimate_quantile(((1.0, 0.0), (math.inf, 0.0)), 0.5) is None
-    # alles im +Inf-Bucket -> letzte bekannte Grenze
     assert estimate_quantile(((1.0, 0.0), (math.inf, 4.0)), 0.9) == 1.0
 
 
@@ -132,11 +128,10 @@ def test_real_4_39_27() -> None:
     assert m.value("authn_second_factor", success="true", type="totp") == 1
     assert m.value("request") == 68
     assert m.value("request", code="401") == 1
-    assert not m.has("authz")  # erst nach erstem Forward-Auth-Request
+    assert not m.has("authz")  # Diese Familie fehlt bis zur ersten Forward-Auth-Anfrage.
     assert m.histogram("authn_duration", success="true").sum == pytest.approx(0.234908778)
-    # keine Kollision Gauge vs. Counter
     assert m.value("go_memstats_alloc_bytes") == pytest.approx(1.7053876e08)
     assert m.value("go_memstats_alloc_bytes_total") == pytest.approx(2.13816488e08)
     assert m.value("process_start_time_seconds") == pytest.approx(1.78963538643e09)
-    assert m.value("go_gc_duration_seconds") == 8  # Summary -> _count
+    assert m.value("go_gc_duration_seconds") == 8
     assert m.label_values("go_info", "version") == {"go1.27.1"}

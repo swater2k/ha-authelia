@@ -1,5 +1,3 @@
-"""Diagnose-Download."""
-
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -45,7 +43,7 @@ async def async_get_config_entry_diagnostics(
 
 
 def _agent_diagnostics(agent: Any) -> dict[str, Any] | None:
-    """Nur Strukturen und Zähler – keine Benutzernamen, IPs oder Gerätenamen."""
+    """Enthält keine Namen von Benutzern oder Geräten und keine IP-Adressen."""
     if agent is None:
         return None
     result: dict[str, Any] = {"last_update_success": agent.last_update_success}
@@ -81,7 +79,7 @@ def _agent_diagnostics(agent: Any) -> dict[str, Any] | None:
                 "groups": len(a.users.get("groups") or {}),
                 "hash_algorithms": sorted({u.get("password_algorithm") for u in a.user_list()}),
             },
-            "config": a.config,  # nur Allow-List-Werte, keine Secrets
+            "config": a.config,  # Enthält nur Werte aus der Allow-List.
         }
     )
     return result

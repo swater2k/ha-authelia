@@ -1,5 +1,3 @@
-"""Integration mit Datenbank-Agent."""
-
 from __future__ import annotations
 
 import copy
@@ -136,7 +134,6 @@ async def test_agent_entities(hass: HomeAssistant, mock_authelia, agent_entry) -
     assert await hass.config_entries.async_setup(agent_entry.entry_id)
     await hass.async_block_till_done()
 
-    # Token wird gesendet
     call = next(c for c in mock_authelia.mock_calls if str(c[1]).startswith(SUMMARY_URL))
     assert call[3]["Authorization"] == f"Bearer {TOKEN}"
 
@@ -152,12 +149,10 @@ async def test_agent_entities(hass: HomeAssistant, mock_authelia, agent_entry) -
     assert last_failed.state == "2026-09-17T09:39:17+00:00"
     assert last_failed.attributes["remote_ip"] == "203.0.113.7"
 
-    # 24-h-Werte kommen aus der Datenbank
     failed = hass.states.get("sensor.authelia_failed_logins_24_h")
     assert failed.state == "2" and failed.attributes["source"] == "database"
-    assert hass.states.get("sensor.authelia_successful_logins_24_h").state == "2"  # nur 1FA
+    assert hass.states.get("sensor.authelia_successful_logins_24_h").state == "2"
 
-    # Update-Entity ohne manuelle Version, dank Agent
     update = hass.states.get("update.authelia")
     assert update.attributes["installed_version"] == "4.39.27"
     assert update.state == "off"
@@ -196,7 +191,6 @@ async def test_agent_events(hass: HomeAssistant, mock_authelia, agent_entry) -> 
     assert seen[2][1]["kind"] == "user" and seen[2][1]["subject"] == "admin"
     assert hass.states.get("binary_sensor.authelia_ban_active").state == "on"
 
-    # since_id wird mitgeschickt
     call = next(c for c in mock_authelia.mock_calls if str(c[1]).startswith(SUMMARY_URL))
     assert "since_id=98" in str(call[1])
 
@@ -209,7 +203,6 @@ async def test_agent_down_does_not_block(hass: HomeAssistant, mock_authelia, age
     assert agent_entry.state is ConfigEntryState.LOADED
     assert hass.states.get("binary_sensor.authelia_database_agent").state == "off"
     assert hass.states.get("sensor.authelia_active_user_bans").state == "unavailable"
-    # Metrics funktionieren weiter, 24-h-Wert fällt auf Metrics zurück
     failed = hass.states.get("sensor.authelia_failed_logins_24_h")
     assert failed.attributes["source"] == "metrics"
 
@@ -279,7 +272,7 @@ async def test_users_config_and_repairs(hass: HomeAssistant, mock_authelia, agen
 
     assert hass.states.get("sensor.authelia_users").state == "3"
     no2fa = hass.states.get("sensor.authelia_users_without_2fa")
-    assert no2fa.state == "1" and no2fa.attributes["users"] == ["anna"]  # gast ist deaktiviert
+    assert no2fa.state == "1" and no2fa.attributes["users"] == ["anna"]
     assert hass.states.get("sensor.authelia_disabled_users").state == "1"
     assert hass.states.get("sensor.authelia_users_with_legacy_password_hash").state == "0"
     assert hass.states.get("sensor.authelia_default_policy").state == "deny"
@@ -297,7 +290,6 @@ async def test_users_config_and_repairs(hass: HomeAssistant, mock_authelia, agen
     assert issues.async_get_issue(DOMAIN, f"legacy_password_hash_{eid}") is None
     assert issues.async_get_issue(DOMAIN, f"webauthn_clone_warning_{eid}") is None
 
-    # Problem behoben + neue Probleme -> Hinweise passen sich an
     fixed = copy.deepcopy(SUMMARY)
     fixed["users"]["users"][0]["has_second_factor"] = True
     fixed["users"]["users"][0]["legacy_password_hash"] = True
@@ -318,7 +310,6 @@ async def test_users_config_and_repairs(hass: HomeAssistant, mock_authelia, agen
     assert clone.translation_placeholders["credentials"] == "micha (YubiKey)"
     assert hass.states.get("binary_sensor.authelia_webauthn_clone_warning").state == "on"
 
-    # Token abgelehnt -> Hinweis, bestehende Hinweise bleiben
     mock_authelia.clear_requests()
     mock_authelia.get(SUMMARY_URL, status=401, json={"error": "unauthorized"})
     await agent_entry.runtime_data.agent.async_refresh()
@@ -326,7 +317,6 @@ async def test_users_config_and_repairs(hass: HomeAssistant, mock_authelia, agen
     assert issues.async_get_issue(DOMAIN, f"agent_auth_failed_{eid}") is not None
     assert issues.async_get_issue(DOMAIN, f"legacy_password_hash_{eid}") is not None
 
-    # Entladen räumt auf
     assert await hass.config_entries.async_unload(eid)
     assert issues.async_get_issue(DOMAIN, f"agent_auth_failed_{eid}") is None
     assert issues.async_get_issue(DOMAIN, f"legacy_password_hash_{eid}") is None

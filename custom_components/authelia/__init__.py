@@ -1,5 +1,3 @@
-"""Authelia-Integration für Home Assistant."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -49,11 +47,11 @@ type AutheliaConfigEntry = ConfigEntry[AutheliaRuntimeData]
 
 
 def build_urls(data: dict) -> tuple[str, str, str]:
-    """(metrics_url, health_url, server_url) aus den Entry-Daten."""
+    """Liefert (metrics_url, health_url, server_url)."""
     host = data[CONF_HOST]
     scheme = "https" if data.get(CONF_SSL) else "http"
     server = f"{scheme}://{host}:{data[CONF_SERVER_PORT]}"
-    # Telemetry spricht immer HTTP
+    # Die Telemetrie von Authelia nutzt immer HTTP.
     metrics = f"http://{host}:{data[CONF_METRICS_PORT]}{DEFAULT_METRICS_PATH}"
     return metrics, f"{server}{DEFAULT_HEALTH_PATH}", server
 
@@ -72,8 +70,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: AutheliaConfigEntry) -> 
     health = AutheliaHealthCoordinator(hass, entry, client, interval)
     release = AutheliaReleaseCoordinator(hass, entry, client)
 
-    # Metrics müssen beim Start funktionieren (sonst ConfigEntryNotReady),
-    # Health liefert immer ein Ergebnis, GitHub darf fehlen.
+    # Ohne Metriken startet die Integration nicht (ConfigEntryNotReady). Health liefert immer ein
+    # Ergebnis. Die Daten von GitHub dürfen fehlen.
     await metrics.async_config_entry_first_refresh()
     await health.async_config_entry_first_refresh()
     await release.async_refresh()
@@ -88,7 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AutheliaConfigEntry) -> 
             api_version=AGENT_API_VERSION,
         )
         agent = AutheliaAgentCoordinator(hass, entry, agent_client, interval)
-        # Agent ist optional: ein Ausfall blockiert die Metrics-Entitäten nicht.
+        # Der Agent ist optional. Ein Ausfall betrifft die Metriken nicht.
         await agent.async_refresh()
 
     entry.runtime_data = AutheliaRuntimeData(client, metrics, health, release, agent)

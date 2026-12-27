@@ -1,5 +1,3 @@
-"""Config-, Reconfigure- und Options-Flow."""
-
 from __future__ import annotations
 
 from homeassistant import config_entries

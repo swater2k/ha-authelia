@@ -40,7 +40,7 @@
     },
     "error": {
       "metrics_unreachable": "Telemetry endpoint not reachable. Is telemetry.metrics enabled and the port reachable from Home Assistant?",
-      "metrics_invalid": "The endpoint answers but provides no Authelia metrics. If Authelia was just restarted, sign in once and try again.",
+      "metrics_invalid": "The endpoint answers, but it gives no Authelia metrics. After a restart of Authelia, sign in one time and try again.",
       "server_unreachable": "Metrics OK, but /api/health on the server port is not reachable.",
       "unknown": "Unexpected error"
     },
@@ -74,7 +74,7 @@
       "agent_unreachable": "Agent not reachable.",
       "agent_auth": "Token rejected by the agent.",
       "agent_invalid": "Unexpected response (wrong URL, incompatible agent version or database error).",
-      "agent_token_missing": "Token required when an agent URL is set.",
+      "agent_token_missing": "An agent URL needs a token.",
       "unknown": "Unexpected error"
     }
   },
@@ -326,7 +326,7 @@
     },
     "users_without_2fa": {
       "title": "Authelia users without second factor",
-      "description": "These active users of **{title}** have neither TOTP, WebAuthn nor Duo registered: **{users}**.\n\nThey can only access resources with a `one_factor` policy, or they can register a second factor on first access to a `two_factor` resource – anyone who knows the password could do so. Register a second factor for these users.\n\nYou can disable this warning in the integration options."
+      "description": "These active users of **{title}** do not have TOTP, WebAuthn or Duo: **{users}**.\n\nThey can access only resources with a `one_factor` policy. At the first access to a `two_factor` resource, a person who knows the password can register a second factor. Register a second factor for these users.\n\nYou can turn off this warning in the options of the integration."
     },
     "legacy_password_hash": {
       "title": "Authelia users with legacy password hash",

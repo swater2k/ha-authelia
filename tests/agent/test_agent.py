@@ -1,5 +1,3 @@
-"""Tests für den Authelia HA Agent (reine Standardbibliothek)."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -27,7 +25,7 @@ TOKEN = "t" * 40
 
 def _ts(delta: timedelta, fmt: str = "go") -> str:
     dt = NOW + delta
-    if fmt == "go":  # Format des Go-SQLite-Treibers
+    if fmt == "go":  # Format des SQLite-Treibers für Go
         return dt.strftime("%Y-%m-%d %H:%M:%S.") + f"{dt.microsecond:06d}123+00:00"
     if fmt == "berlin":
         return (dt + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S+02:00")
@@ -102,13 +100,13 @@ def test_summary(db: Path) -> None:
     assert data["schema"] == {"version": 29, "application_version": "v4.39.27"}
 
     bans = data["bans"]
-    assert [b["username"] for b in bans["users"]] == ["admin"]  # abgelaufen/revoked gefiltert
+    assert [b["username"] for b in bans["users"]] == ["admin"]
     assert bans["users"][0]["permanent"] is False
     assert bans["ips"][0]["ip"] == "203.0.113.9" and bans["ips"][0]["permanent"] is True
 
     logins = data["logins"]
     assert logins["latest_id"] == 6
-    assert logins["events"] == []  # ohne since_id keine Events
+    assert logins["events"] == []
     stats = logins["last_24h"]
     assert stats["total"] == 5
     assert stats["successful"] == 2
@@ -191,10 +189,6 @@ def test_token_too_short(monkeypatch) -> None:
     with pytest.raises(SystemExit):
         Settings.from_env()
 
-
-# --------------------------------------------------------------------------- #
-# Benutzer und Konfiguration
-# --------------------------------------------------------------------------- #
 
 from agent.authelia_ha_agent import AutheliaConfigReader, hash_algorithm  # noqa: E402
 

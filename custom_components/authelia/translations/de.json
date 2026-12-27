@@ -40,7 +40,7 @@
     },
     "error": {
       "metrics_unreachable": "Telemetry-Endpoint nicht erreichbar. Ist telemetry.metrics aktiviert und der Port von Home Assistant aus erreichbar?",
-      "metrics_invalid": "Der Endpoint antwortet, liefert aber keine Authelia-Metriken. Wurde Authelia gerade neu gestartet, melde dich einmal an und versuche es erneut.",
+      "metrics_invalid": "Der Endpoint antwortet, aber er liefert keine Metriken von Authelia. Melde dich nach einem Neustart von Authelia einmal an und versuche es noch einmal.",
       "server_unreachable": "Metrics OK, aber /api/health auf dem Server-Port ist nicht erreichbar.",
       "unknown": "Unerwarteter Fehler"
     },
@@ -322,11 +322,11 @@
   "issues": {
     "agent_auth_failed": {
       "title": "Authelia-Agent lehnt das Token ab",
-      "description": "Der Datenbank-Agent von **{title}** lehnt das hinterlegte Token ab. Sperren, Anmeldeverlauf, Benutzer und Konfiguration werden nicht aktualisiert.\n\nToken auf dem Authelia-Host mit `grep AGENT_TOKEN /etc/authelia-ha-agent/agent.env` prüfen und unter **Einstellungen → Geräte & Dienste → Authelia → Konfigurieren** aktualisieren."
+      "description": "Der Datenbank-Agent von **{title}** akzeptiert das gespeicherte Token nicht. Sperren, Anmeldeverlauf, Benutzer und Konfiguration sind deshalb nicht aktuell.\n\nPrüfe das Token auf dem Authelia-Host mit `grep AGENT_TOKEN /etc/authelia-ha-agent/agent.env`. Trage es unter **Einstellungen → Geräte & Dienste → Authelia → Konfigurieren** ein."
     },
     "users_without_2fa": {
       "title": "Authelia-Benutzer ohne zweiten Faktor",
-      "description": "Diese aktiven Benutzer von **{title}** haben weder TOTP, WebAuthn noch Duo registriert: **{users}**.\n\nSie erreichen nur Ressourcen mit `one_factor`-Richtlinie – oder registrieren beim ersten Zugriff auf eine `two_factor`-Ressource einen zweiten Faktor. Das kann jeder, der das Passwort kennt. Registriere für diese Benutzer einen zweiten Faktor.\n\nDiese Warnung lässt sich in den Optionen der Integration abschalten."
+      "description": "Diese aktiven Benutzer von **{title}** haben kein TOTP, kein WebAuthn und kein Duo:  **{users}**.\n\nSie erreichen nur Ressourcen mit der Richtlinie `one_factor`. Beim ersten Zugriff auf eine Ressource mit `two_factor` kann jeder mit dem Passwort einen zweiten Faktor registrieren. Registriere für diese Benutzer einen zweiten Faktor.\n\nDu kannst diese Warnung in den Optionen der Integration ausschalten."
     },
     "legacy_password_hash": {
       "title": "Authelia-Benutzer mit veraltetem Passwort-Hash",
@@ -334,7 +334,7 @@
     },
     "default_policy_not_deny": {
       "title": "Authelia-Standard-Richtlinie ist nicht „deny“",
-      "description": "Die `access_control.default_policy` von **{title}** ist `{policy}`. Anfragen, auf die keine Regel passt, werden damit nicht abgelehnt.\n\nSetze `default_policy: 'deny'` und erlaube Zugriffe gezielt über Regeln."
+      "description": "Die `access_control.default_policy` von **{title}** ist `{policy}`. Authelia lehnt deshalb Anfragen ohne passende Regel nicht ab.\n\nSetze `default_policy: 'deny'` und erlaube Zugriffe nur mit Regeln."
     },
     "webauthn_clone_warning": {
       "title": "Möglicherweise geklonter WebAuthn-Schlüssel",

@@ -1,31 +1,28 @@
 #!/usr/bin/env python3
-"""Authelia HA Agent.
+"""Read-only agent for the Authelia integration of Home Assistant.
 
-Small read-only companion service for the Home Assistant Authelia integration.
-Runs next to Authelia, opens the SQLite storage database strictly read-only and
-exposes selected, non-secret data as JSON:
+The agent opens the SQLite database of Authelia in read-only mode and gives data as JSON:
 
-    GET /health            -> liveness, no authentication
-    GET /api/v1/summary    -> bans, login history, 2FA devices, users,
-                              security configuration, version
-                              (Bearer token, optional ?since_id=<int>)
+    GET /health          -> status, no authentication
+    GET /api/v1/summary  -> bans, logins, 2FA devices, users, configuration, version
+                            (Bearer token, optional ?since_id=<int>)
 
-Never returned: TOTP secrets, WebAuthn public keys/attestations, request URIs,
-OAuth2/OIDC sessions, identity verification tokens, password hashes, e-mail
-addresses, secrets or any configuration value outside an explicit allow-list.
+The agent never gives TOTP secrets, WebAuthn keys, request URIs, OAuth2/OIDC sessions,
+verification tokens, password hashes or e-mail addresses. It gives only the configuration values
+that are in the allow-list.
 
-Standard library only (Python >= 3.11). Configuration via environment:
+It uses only the standard library (Python 3.11 or newer). Environment variables:
 
-    AGENT_TOKEN        required, shared secret for /api/*
+    AGENT_TOKEN        necessary, token for /api/*
     AGENT_BIND         default 0.0.0.0
     AGENT_PORT         default 9960
     AUTHELIA_DB        default /etc/authelia/db.sqlite3
     AUTHELIA_BIN       default: "authelia" from PATH
     AUTHELIA_CONFIG    default /etc/authelia/configuration.yml
-                       (users and configuration require python3-yaml)
-    AGENT_TLS_CERT     optional, PEM certificate -> serve HTTPS
+                       (users and configuration need python3-yaml)
+    AGENT_TLS_CERT     optional, PEM certificate for HTTPS
     AGENT_TLS_KEY      optional, PEM private key
-    AGENT_HISTORY_MAX  default 5000, rows scanned for 24 h aggregates
+    AGENT_HISTORY_MAX  default 5000, maximum number of rows for the 24 h values
 """
 
 from __future__ import annotations
@@ -55,9 +52,6 @@ VERSION_CACHE_SECONDS = 300
 
 _LOGGER = logging.getLogger("authelia_ha_agent")
 
-# --------------------------------------------------------------------------- #
-# Helpers
-# --------------------------------------------------------------------------- #
 
 _TS_RE = re.compile(
     r"^(?P<date>\d{4}-\d{2}-\d{2})[T ](?P<time>\d{2}:\d{2}:\d{2})"
@@ -66,7 +60,7 @@ _TS_RE = re.compile(
 
 
 def parse_timestamp(value: Any) -> datetime | None:
-    """Parse timestamps as written by Authelia's SQLite driver into aware UTC."""
+    """Convert a timestamp from the SQLite driver of Authelia to UTC."""
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -111,11 +105,6 @@ def parse_authelia_version(output: str) -> str | None:
     return match.group(1) if match else None
 
 
-# --------------------------------------------------------------------------- #
-# Data access
-# --------------------------------------------------------------------------- #
-
-
 @dataclass(slots=True)
 class Settings:
     token: str
@@ -132,7 +121,7 @@ class Settings:
     def from_env(cls) -> Settings:
         token = os.environ.get("AGENT_TOKEN", "").strip()
         if len(token) < 24:
-            raise SystemExit("AGENT_TOKEN must be set and at least 24 characters long")
+            raise SystemExit("AGENT_TOKEN is necessary. It must have 24 characters or more.")
         return cls(
             token=token,
             bind=os.environ.get("AGENT_BIND", "0.0.0.0"),
@@ -147,8 +136,6 @@ class Settings:
 
 
 class AutheliaStore:
-    """Read-only queries against the Authelia SQLite database."""
-
     def __init__(self, db_path: str, history_max: int = 5000) -> None:
         self.db_path = db_path
         self.history_max = history_max
@@ -177,8 +164,6 @@ class AutheliaStore:
                 "second_factor": self._second_factor(conn, tables),
             }
 
-    # -- schema ------------------------------------------------------------ #
-
     @staticmethod
     def _schema(conn: sqlite3.Connection, tables: set[str]) -> dict[str, Any]:
         if "migrations" not in tables:
@@ -191,8 +176,6 @@ class AutheliaStore:
             "version": row["version_after"] if row else None,
             "application_version": row["application_version"] if row else None,
         }
-
-    # -- bans -------------------------------------------------------------- #
 
     def _bans(self, conn: sqlite3.Connection, tables: set[str], now: datetime) -> dict[str, Any]:
         result: dict[str, Any] = {"supported": False, "users": [], "ips": [], "latest_id": None}
@@ -224,8 +207,6 @@ class AutheliaStore:
             latest.append(f"{table}:{max_row['m'] or 0}")
         result["latest_id"] = ",".join(latest)
         return result
-
-    # -- login history ----------------------------------------------------- #
 
     def _logins(
         self,
@@ -342,8 +323,6 @@ class AutheliaStore:
             "request_method": row["request_method"],
         }
 
-    # -- 2FA devices ------------------------------------------------------- #
-
     @staticmethod
     def _second_factor(conn: sqlite3.Connection, tables: set[str]) -> dict[str, Any]:
         result: dict[str, Any] = {"totp": [], "webauthn": [], "duo": []}
@@ -390,11 +369,7 @@ class AutheliaStore:
         return result
 
 
-# --------------------------------------------------------------------------- #
-# Users and security configuration (YAML)
-# --------------------------------------------------------------------------- #
-
-try:  # optional dependency: python3-yaml
+try:  # python3-yaml is optional.
     import yaml as _yaml
 except ImportError:  # pragma: no cover - depends on host
     _yaml = None
@@ -420,7 +395,7 @@ RECOMMENDED_HASHES = frozenset({"argon2id", "scrypt", "pbkdf2-sha512", "bcrypt"}
 
 
 def hash_algorithm(value: Any) -> str:
-    """Only the algorithm of a password hash – the hash itself is never exposed."""
+    """Return only the name of the algorithm, never the hash."""
     text = str(value or "")
     for prefix, name in _HASH_PREFIXES:
         if text.startswith(prefix):
@@ -437,7 +412,7 @@ def _get(data: Any, *path: str) -> Any:
 
 
 def _scalar(value: Any) -> Any:
-    """Allow-listed values must be plain scalars; templates/objects are dropped."""
+    """Return only simple values. Ignore templates and objects."""
     if isinstance(value, bool | int | float):
         return value
     if isinstance(value, str):
@@ -446,7 +421,7 @@ def _scalar(value: Any) -> Any:
 
 
 class YamlFile:
-    """Loads a YAML file and caches it by modification time."""
+    """Reads the file again only after a change."""
 
     def __init__(self) -> None:
         self._cache: dict[str, tuple[float, Any]] = {}
@@ -467,7 +442,7 @@ class YamlFile:
 
 
 class AutheliaConfigReader:
-    """Reads Authelia's configuration and file user database (allow-listed)."""
+    """Reads only the values that are in the allow-list."""
 
     def __init__(self, config_path: str, yaml_file: YamlFile | None = None) -> None:
         self.config_path = config_path
@@ -483,15 +458,13 @@ class AutheliaConfigReader:
             unsupported = {"supported": False, "error": str(err)}
             return {"users": unsupported, "config": unsupported}
         except Exception as err:
-            _LOGGER.warning("Could not parse %s: %s", self.config_path, err)
+            _LOGGER.warning("Cannot read %s: %s", self.config_path, err)
             unsupported = {"supported": False, "error": "config_invalid"}
             return {"users": unsupported, "config": unsupported}
         return {
             "users": self._users(config, second_factor),
             "config": self._config(config),
         }
-
-    # -- users ------------------------------------------------------------- #
 
     def _users(self, config: dict[str, Any], second_factor: dict[str, Any]) -> dict[str, Any]:
         backend = _get(config, "authentication_backend")
@@ -505,7 +478,7 @@ class AutheliaConfigReader:
         except FileNotFoundError:
             return {"supported": False, "backend": "file", "error": "users_not_found"}
         except Exception as err:
-            _LOGGER.warning("Could not parse %s: %s", path, err)
+            _LOGGER.warning("Cannot read %s: %s", path, err)
             return {"supported": False, "backend": "file", "error": "users_invalid"}
 
         totp_users = {t["username"] for t in second_factor.get("totp") or []}
@@ -549,8 +522,6 @@ class AutheliaConfigReader:
             "users": users,
             "groups": {g: sorted(m) for g, m in sorted(groups.items())},
         }
-
-    # -- configuration ----------------------------------------------------- #
 
     @staticmethod
     def _config(config: dict[str, Any]) -> dict[str, Any]:
@@ -627,8 +598,6 @@ class AutheliaConfigReader:
 
 
 class VersionProbe:
-    """Runs ``authelia --version`` with caching."""
-
     def __init__(self, binary: str | None) -> None:
         self.binary = binary
         self._lock = threading.Lock()
@@ -651,22 +620,17 @@ class VersionProbe:
                 )
                 self._value = parse_authelia_version(out.stdout + out.stderr)
             except (OSError, subprocess.TimeoutExpired) as err:
-                _LOGGER.warning("Could not determine Authelia version: %s", err)
+                _LOGGER.warning("Cannot find the Authelia version: %s", err)
                 self._value = None
             self._checked = time.monotonic()
             return self._value
-
-
-# --------------------------------------------------------------------------- #
-# HTTP
-# --------------------------------------------------------------------------- #
 
 
 class AgentHandler(BaseHTTPRequestHandler):
     server_version = f"AutheliaHAAgent/{AGENT_VERSION}"
     sys_version = ""
 
-    # injected by make_server
+    # make_server sets these values.
     settings: Settings
     store: AutheliaStore
     version_probe: VersionProbe
@@ -757,7 +721,7 @@ def main() -> None:
     )
     settings = Settings.from_env()
     if not os.path.exists(settings.db_path):
-        raise SystemExit(f"Database not found: {settings.db_path}")
+        raise SystemExit(f"The database does not exist: {settings.db_path}")
     server = make_server(settings)
     scheme = "https" if settings.tls_cert else "http"
     _LOGGER.info(

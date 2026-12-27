@@ -1,5 +1,3 @@
-"""Tests für AutheliaClient gegen einen lokalen aiohttp-Testserver."""
-
 import asyncio
 from pathlib import Path
 
@@ -16,7 +14,7 @@ from custom_components.authelia.api import (
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "metrics_sample.txt").read_text()
 
-# echter lokaler aiohttp-Server -> Sockets für diese Tests erlauben
+# Der lokale Server von aiohttp braucht echte Sockets.
 pytestmark = pytest.mark.usefixtures("socket_enabled")
 
 
@@ -103,7 +101,6 @@ async def test_unreachable() -> None:
 
 
 async def test_timeout_message_is_not_empty() -> None:
-    """Früher stand bei einer Zeitüberschreitung nur ein leerer Text im Log."""
     from custom_components.authelia.api import AutheliaAgentClient
 
     async def slow(_: web.Request) -> web.Response:

@@ -1,5 +1,3 @@
-"""Basis-Entity."""
-
 from __future__ import annotations
 
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -10,8 +8,6 @@ from .const import CONF_INSTALLED_VERSION, DOMAIN
 
 
 class AutheliaEntity[C: DataUpdateCoordinator](CoordinatorEntity[C]):
-    """Gemeinsame Device-Info und Unique-ID."""
-
     _attr_has_entity_name = True
 
     def __init__(self, coordinator: C, entry: AutheliaConfigEntry, key: str) -> None:
